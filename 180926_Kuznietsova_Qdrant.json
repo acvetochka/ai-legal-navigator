@@ -1,0 +1,334 @@
+{
+  "name": "180926_Kuznietsova_Project3_2",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ process.env.QDRANT_URL }}/collections/legal-navi/points/delete",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{}]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"filter\": {}\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-2288, 384],
+      "id": "89de9838-aa0f-4904-80ca-b5b1da585975",
+      "name": "HTTP Request1",
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "SgHB9qgEKf2t9AtQ",
+          "name": "Qdrant API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "formTitle": "Load Data Base",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Load file",
+              "fieldType": "file",
+              "acceptFileTypes": ".pdf",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "File title",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Version",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Revision date",
+              "fieldType": "date"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [-2288, 80],
+      "id": "1172758a-4220-4557-8b4c-ae0c047d3564",
+      "name": "On form submission1",
+      "webhookId": "7bb4c1a3-0a5b-40e6-ac4a-35568e9cf81b"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "legal-navi",
+          "mode": "list",
+          "cachedResultName": "legal-navi"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [-1584, 80],
+      "id": "165ac5ef-3aa3-46fa-b6e9-e532746a60c9",
+      "name": "Qdrant Vector Store1",
+      "credentials": {
+        "qdrantApi": {
+          "id": "cfy55sNA9u36m4wx",
+          "name": "180926_Kuznietsova_Qdrant"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [-1664, 256],
+      "id": "72289d52-ef2e-4783-9827-7e102e6bdd7d",
+      "name": "Embeddings OpenAI1",
+      "credentials": {
+        "openAiApi": {
+          "id": "8TbijsO8SiGKSwks",
+          "name": "180926_Kuznietsova_OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.text }}",
+        "textSplittingMode": "custom",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "file_title",
+                "value": "={{ $('On form submission1').item.json['File title'] }}"
+              },
+              {
+                "name": "version",
+                "value": "={{ $('On form submission1').item.json.Version }}"
+              },
+              {
+                "name": "Update_date",
+                "value": "={{ $('On form submission1').item.json.submittedAt }}"
+              },
+              {
+                "name": "page",
+                "value": "={{ $json.metadata.page }}"
+              },
+              {
+                "name": "source",
+                "value": "={{ $('On form submission1').item.json['Load file'][0].filename }}"
+              },
+              {
+                "name": "revision_date",
+                "value": "={{ $('On form submission1').item.json['Revision date'] }}"
+              },
+              {
+                "name": "year",
+                "value": "={{ $json.metadata.year }}"
+              }
+            ]
+          }
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [-1504, 256],
+      "id": "24f31838-0eb8-4673-9108-53a0ba509505",
+      "name": "Default Data Loader1"
+    },
+    {
+      "parameters": {
+        "chunkOverlap": 100,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [-1504, 400],
+      "id": "37e93908-0acb-48ae-809d-eb623befe84e",
+      "name": "Recursive Character Text Splitter1"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "Load_file",
+        "options": {
+          "joinPages": false
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [-2080, 80],
+      "id": "b21ab760-ab04-4aac-85d0-042c75f46b81",
+      "name": "Extract from File1"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst inputItems = $input.all();\n\n// Налаштування алгоритму\nconst TOP_LINES = 4;\nconst BOTTOM_LINES = 4;\nconst REPEAT_RATIO = 0.5;\n\n// 1. Формуємо масив сторінок\nconst pages = [];\n\nfor (const item of inputItems) {\n  const raw = item.json.text ?? item.json.data ?? item.json.content ?? '';\n\n  if (Array.isArray(raw)) {\n    raw.forEach((text, i) => {\n      pages.push({\n        text: String(text),\n        fallbackPage: i + 1,\n        original: item.json\n      });\n    });\n  } else {\n    // Якщо текст містить явні роздільники сторінок\n    const parts = String(raw).split(/\\f|<PARSED TEXT FOR PAGE:\\s*\\d+\\s*\\/\\s*\\d+>/i);\n\n    if (parts.length > 1) {\n      parts.filter(p => p.trim()).forEach((text, i) => {\n        pages.push({\n          text,\n          fallbackPage: i + 1,\n          original: item.json\n        });\n      });\n    } else {\n      pages.push({\n        text: String(raw),\n        fallbackPage: pages.length + 1,\n        original: item.json\n      });\n    }\n  }\n}\n\nif (pages.length === 0) {\n  return [];\n}\n\n// 2. Нормалізація рядків для порівняння\nfunction normalize(line) {\n  return line\n    .replace(/\\s+/g, ' ')\n    .trim()\n    .toLowerCase();\n}\n\n// 3. Отримуємо непорожні рядки кожної сторінки\nconst pageLines = pages.map(page =>\n  page.text.split(/\\r?\\n/)\n);\n\n// 4. Збираємо рядки з верхньої та нижньої зон\nconst occurrences = new Map();\n\npageLines.forEach((lines, pageIndex) => {\n  const nonEmpty = lines\n    .map((line, index) => ({\n      line,\n      index,\n      normalized: normalize(line)\n    }))\n    .filter(x => x.normalized);\n\n  const top = nonEmpty.slice(0, TOP_LINES);\n  const bottom = nonEmpty.slice(-BOTTOM_LINES);\n\n  [...top, ...bottom].forEach(entry => {\n    const key = entry.normalized;\n\n    if (!occurrences.has(key)) {\n      occurrences.set(key, {\n        count: 0,\n        original: entry.line\n      });\n    }\n\n    occurrences.get(key).count++;\n  });\n});\n\n// 5. Визначаємо повторювані колонтитули\nconst minOccurrences = Math.max(\n  2,\n  Math.ceil(pages.length * REPEAT_RATIO)\n);\n\nconst repeatedLines = new Set(\n  [...occurrences.entries()]\n    .filter(([key, value]) => value.count >= minOccurrences)\n    .map(([key]) => key)\n);\n\n// 6. Обробляємо кожну сторінку\nconst output = pages.map((page, pageIndex) => {\n  const lines = pageLines[pageIndex];\n\n  const nonEmpty = lines\n    .map((line, index) => ({\n      line,\n      index,\n      normalized: normalize(line)\n    }))\n    .filter(x => x.normalized);\n\n  const topIndexes = new Set(\n    nonEmpty.slice(0, TOP_LINES).map(x => x.index)\n  );\n\n  const bottomIndexes = new Set(\n    nonEmpty.slice(-BOTTOM_LINES).map(x => x.index)\n  );\n\n  let headerLines = [];\n  let footerLines = [];\n\n  \n  // Визначаємо номер сторінки ДО очищення тексту\n  let pageNumber = page.fallbackPage;\n\n  const pageNumberPatterns = [\n    /^\\s*(?:page|страница|сторінка|seite)\\s*[:№#.-]?\\s*(\\d+)\\s*$/i,\n    /^\\s*(?:p|стр)\\.\\s*(\\d+)\\s*$/i\n  ];\n\n  // Видаляємо колонтитули та окремі рядки з номером сторінки\n  const cleanedLines = lines.filter((line, index) => {\n    const key = normalize(line);\n\n    // Шукаємо номер сторінки в будь-якому місці\n    for (const pattern of pageNumberPatterns) {\n      const match = line.match(pattern);\n\n      if (match) {\n        pageNumber = Number(match[1]);\n        footerLines.push(line.trim());\n        return false;\n      }\n    }\n\n    // Зберігаємо попередню логіку визначення колонтитулів\n    if (!repeatedLines.has(key)) {\n      return true;\n    }\n\n    if (topIndexes.has(index)) {\n      headerLines.push(line.trim());\n      return false;\n    }\n\n    if (bottomIndexes.has(index)) {\n      footerLines.push(line.trim());\n      return false;\n    }\n\n    return true;\n  });\n\n\n  // 8. Формуємо загальний текст колонтитулів\n  const headerText = headerLines.join(' | ');\n  const footerText = footerLines.join(' | ');\n\n  const allHeaderText = headerText + ' ' + footerText;\n\n  // 9. Евристичне визначення версії та року\n  // const versionMatch = allHeaderText.match(\n  //   /\\b(?:version|Версия|версия|версія|v)\\s*[:.]?\\s*([\\d]+(?:\\.[\\d]+)*)/i\n  // );\n\n  const yearMatch = allHeaderText.match(\n    /\\b(19\\d{2}|20\\d{2})\\b/\n  );\n\n  // 10. Чистий текст\n  const cleanText = cleanedLines\n    .join('\\n')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .trim();\n\n  return {\n    json: {\n      text: cleanText,\n      metadata: {\n        page: pageNumber,\n        header_text: headerText || null,\n        footer_text: footerText || null,\n        // version: versionMatch ? versionMatch[1] : null,\n        year: yearMatch ? Number(yearMatch[1]) : null,\n        // document_title: null\n      }\n    }\n  };\n});\n\nreturn output;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1872, 80],
+      "id": "3b414c44-475b-4cfc-9d23-03f00ff8bb8a",
+      "name": "Code in JavaScript2"
+    },
+    {
+      "parameters": {
+        "content": "## Назначение workflow\n\nЭтот процесс загружает PDF-документ через n8n Form, извлекает текст, очищает повторяющиеся колонтитулы и номера страниц, добавляет метаданные и индексирует содержимое в коллекции Qdrant `legal-navi`.\n\n**Ожидаемый результат:** документ разбит на фрагменты, для них рассчитаны embeddings, а текст и метаданные сохранены в Qdrant.\n\nWorkflow неактивен в экспортированном JSON (`active = false`).",
+        "height": 372,
+        "width": 440,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-2864, -176],
+      "id": "a63635f9-f3ec-4113-a206-25e0adfdf488",
+      "name": "NOTE - Назначение workflow"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Приём PDF и извлечение текста\n\n`On form submission1` принимает обязательный PDF и поля `File title`, `Version`, а также необязательную `Revision date`.\n\n`Extract from File1` извлекает текст из PDF. Параметр `joinPages = false` сохраняет страницы раздельно для последующей обработки.\n\nПроверяйте, что загружаются корректные версии документов и что в PDF есть доступный для извлечения текст (сканированные изображения могут потребовать OCR).",
+        "height": 376,
+        "width": 460,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-2368, -320],
+      "id": "86048f90-77a1-4e07-a19e-7c33aae88e9c",
+      "name": "NOTE - Загрузка и извлечение PDF"
+    },
+    {
+      "parameters": {
+        "content": "## 2. Очистка текста по страницам\n\n`Code in JavaScript2`:\n- делит текст на страницы;\n- анализирует первые 4 и последние 4 непустые строки;\n- ищет повторяющиеся строки (порог — 50% страниц, минимум 2 появления);\n- удаляет повторяющиеся колонтитулы и отдельные строки с номером страницы;\n- сохраняет очищенный текст и формирует метаданные `page`, `header_text`, `footer_text`, `year`.\n\nЭто эвристика: проверьте результат на документах с нестандартными колонтитулами и нумерацией.",
+        "height": 388,
+        "width": 500,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-1872, -320],
+      "id": "7dcac998-244a-4fd3-ba66-53df98373e28",
+      "name": "NOTE - Очистка текста и метаданные"
+    },
+    {
+      "parameters": {
+        "content": "## 3. Разбиение, embeddings и запись в Qdrant\n\n`Recursive Character Text Splitter1` подключён к `Default Data Loader1`; задан `chunkOverlap = 100`.\n\n`Default Data Loader1` использует очищенный `$json.text` и добавляет metadata:\n- `file_title` и `version` из формы;\n- `Update_date` из `submittedAt`;\n- `page` и `year` из обработки страниц;\n- `source` — исходное имя PDF;\n- `revision_date` из формы.\n\n`Embeddings OpenAI1` создаёт векторы. `Qdrant Vector Store1` работает в режиме `insert` и записывает фрагменты в коллекцию `legal-navi`.",
+        "height": 440,
+        "width": 500,
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-1232, -96],
+      "id": "9af2994f-860b-410f-a031-5ead96d4728a",
+      "name": "NOTE - Индексация в Qdrant"
+    },
+    {
+      "parameters": {
+        "content": "## ВНИМАНИЕ — потенциально разрушительная операция\n\n`HTTP Request1` отправляет `POST` на `/collections/legal-navi/points/delete` с телом `{ \"filter\": {} }`.\n\nПустой фильтр может привести к удалению **всех точек** коллекции `legal-navi`, а не только данных загружаемого документа.\n\nПеред запуском проверьте назначение этого шага и наличие резервной копии. Если требуется удалять только конкретную версию/документ, используйте ограничивающий фильтр по metadata (например, `file_title`, `version` или `source`). Не запускайте этот узел без осознанного подтверждения.",
+        "height": 404,
+        "width": 520,
+        "color": 3
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-2800, 288],
+      "id": "7a51beeb-bc45-497e-b5bc-d577e9b1b6bd",
+      "name": "NOTE - ВАЖНО: очистка коллекции Qdrant"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission1": {
+      "main": [
+        [
+          {
+            "node": "Extract from File1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings OpenAI1": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Vector Store1",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader1": {
+      "ai_document": [
+        [
+          {
+            "node": "Qdrant Vector Store1",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recursive Character Text Splitter1": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader1",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File1": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript2": {
+      "main": [
+        [
+          {
+            "node": "Qdrant Vector Store1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "1fbe3c69-7012-4548-a63d-1ba0d5c78c3e",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "d04d24a3159cbe7521c1f2ff8e12b2e84d7ee794d1b9f7da64626049dcd0899e"
+  },
+  "nodeGroups": [],
+  "id": "gKgVnRLMST1DSqY0",
+  "tags": []
+}
